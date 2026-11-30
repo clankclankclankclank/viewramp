@@ -160,7 +160,7 @@ function renderPublishing(rows) {
         const cell = row.insertCell();
         cell.textContent = count ? format(sum / count) : '—';
         if (count) {
-          cell.style.backgroundColor = 'rgba(255, 105, 98, ' + (.08 + .28 * sum / count / maximum) + ')';
+          cell.style.backgroundColor = 'color-mix(in srgb, var(--tally) ' + Math.round(6 + 32 * sum / count / maximum) + '%, transparent)';
           cell.title = count + (count === 1 ? ' video' : ' videos');
         }
       }
@@ -236,7 +236,7 @@ function renderOverview() {
     return card;
   }));
   renderAnimatedGraph($('daily-line'), [
-    {label:'Daily views', color:'#ff6962', values:daily.map(day => day.views)}
+    {label:'Daily views', color:cssColor('--tally'), values:daily.map(day => day.views)}
   ], format);
   const peak = daily.reduce((max, day) => Math.max(max, day.views), 1);
   $('daily').replaceChildren(...daily.map(day => {
@@ -267,6 +267,31 @@ function setCurveMenus() {
   renderCurves();
 }
 
+// Resolve a CSS custom property to a concrete color for canvas drawing.
+function cssColor(name) {
+  const probe = document.createElement('i');
+  probe.style.cssText = 'position:absolute;visibility:hidden;color:var(' + name + ')';
+  document.body.append(probe);
+  const value = getComputedStyle(probe).color;
+  probe.remove();
+  return value;
+}
+const timecode = seconds => {
+  const whole = Math.max(0, Math.round(seconds));
+  const h = Math.floor(whole / 3600), m = Math.floor(whole % 3600 / 60), s = whole % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(s).padStart(2, '0');
+};
+// Retention (%) at any second, interpolated between reported points.
+function retentionAt(curve, seconds) {
+  const points = curve.points;
+  if (seconds <= points[0].seconds) return points[0].percent;
+  if (seconds >= points.at(-1).seconds) return seconds > points.at(-1).seconds ? null : points.at(-1).percent;
+  const i = points.findIndex(point => point.seconds >= seconds);
+  const a = points[i - 1], b = points[i];
+  return a.percent + (b.percent - a.percent) * (seconds - a.seconds) / (b.seconds - a.seconds || 1);
+}
+let chart = null;
+
 function renderCurves() {
   const first = datasets.curves.get($('curve-a').value);
   if (!first) return;
@@ -280,60 +305,126 @@ function renderCurves() {
   canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
-  ctx.font = '12px system-ui';
-  const margin = 45;
+  const colors = {line: cssColor('--line'), track: cssColor('--track'), muted: cssColor('--muted'), text: cssColor('--text'),
+    a: cssColor('--tally'), b: cssColor('--amber'), cue: cssColor('--cue'), head: cssColor('--playhead'), panel: cssColor('--panel')};
+  const left = 44, right = 10, ruler = 30, bottom = 10;
   const maxTime = Math.max(1, ...curves.map(curve => curve.points.at(-1).seconds));
   const maxPercent = Math.max(100, ...curves.map(curve => curve.points.reduce((max,p) => Math.max(max,p.percent),0)));
-  const x = value => margin + (width - margin - 12) * value / maxTime;
-  const y = value => height - 25 - (height - 40) * value / maxPercent;
-  for (const tick of [0, 25, 50, 75, 100]) {
-    ctx.strokeStyle = '#503432';
-    ctx.beginPath(); ctx.moveTo(margin, y(tick)); ctx.lineTo(width - 12, y(tick)); ctx.stroke();
-    ctx.fillStyle = '#c1a9a5';
-    ctx.fillText(tick + '%', 2, y(tick) + 4);
-  }
-  ctx.fillText('0s', margin, height - 7);
-  ctx.textAlign = 'right';
-  ctx.fillText(format(maxTime) + 's', width - 12, height - 7);
-  curves.forEach((curve, index) => {
-    ctx.strokeStyle = index ? '#ffc08e' : '#ff6962';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    curve.points.forEach((point, i) => {
-      if (i) ctx.lineTo(x(point.seconds), y(point.percent));
-      else ctx.moveTo(x(point.seconds), y(point.percent));
-    });
-    ctx.stroke();
-  });
+  const x = value => left + (width - left - right) * value / maxTime;
+  const y = value => height - bottom - (height - ruler - bottom - 8) * value / maxPercent;
+  const toSeconds = px => Math.min(maxTime, Math.max(0, (px - left) / (width - left - right) * maxTime));
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800].find(s => maxTime / s <= Math.max(4, Math.floor((width - left) / 90))) ?? 3600;
   const notes = annotations.get(first.name) ?? [];
-  for (const note of notes) {
-    if (note.seconds > maxTime) continue;
-    ctx.strokeStyle = '#e7b7b4';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x(note.seconds), 15); ctx.lineTo(x(note.seconds), height - 25); ctx.stroke();
-  }
-  $('curve-detail').textContent = curves.map((curve,index) => (index ? 'Peach' : 'Red') + ' · ' + curve.name).join(' / ');
   const drops = first.points.slice(1).map((point, i) => ({
     point, drop: first.points[i].percent - point.percent, previous: first.points[i].seconds
   })).filter(({point, drop, previous}) => drop > 0 && point.seconds > previous)
     .sort((a,b) => b.drop - a.drop).slice(0, 3);
+  const mono = '500 11px "JetBrains Mono", ui-monospace, monospace';
+
+  function draw(hover) {
+    ctx.clearRect(0, 0, width, height);
+    // tracks: alternating 25% bands
+    for (let band = 0; band < 4; band++) {
+      ctx.fillStyle = band % 2 ? colors.panel : colors.track;
+      ctx.fillRect(left, y((band + 1) * 25), width - left - right, y(band * 25) - y((band + 1) * 25));
+    }
+    ctx.font = mono;
+    ctx.fillStyle = colors.muted;
+    ctx.textAlign = 'right';
+    for (const tick of [0, 25, 50, 75, 100]) ctx.fillText(tick + '%', left - 8, y(tick) + 4);
+    // ruler
+    ctx.strokeStyle = colors.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(left, ruler - .5); ctx.lineTo(width - right, ruler - .5); ctx.stroke();
+    ctx.textAlign = 'left';
+    for (let t = 0; t <= maxTime + 1e-9; t += step / 5) {
+      const major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
+      const px = Math.round(x(t)) + .5;
+      ctx.beginPath(); ctx.moveTo(px, ruler - (major ? 12 : 5)); ctx.lineTo(px, ruler); ctx.stroke();
+      if (major && px < width - right - 30) ctx.fillText(timecode(t), px + 4, ruler - 14);
+    }
+    // drop markers and note cues
+    for (const {point} of drops) {
+      const px = x(point.seconds);
+      ctx.fillStyle = colors.a;
+      ctx.beginPath(); ctx.moveTo(px - 5, ruler - 1); ctx.lineTo(px + 5, ruler - 1); ctx.lineTo(px, ruler + 6); ctx.closePath(); ctx.fill();
+      ctx.save(); ctx.globalAlpha = .35; ctx.strokeStyle = colors.a; ctx.setLineDash([3, 4]);
+      ctx.beginPath(); ctx.moveTo(px, ruler + 6); ctx.lineTo(px, height - bottom); ctx.stroke(); ctx.restore();
+    }
+    for (const note of notes) {
+      if (note.seconds > maxTime) continue;
+      const px = x(note.seconds);
+      ctx.fillStyle = colors.cue;
+      ctx.fillRect(px, ruler + 1, 14, 7);
+      ctx.strokeStyle = colors.cue; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px + .5, ruler + 1); ctx.lineTo(px + .5, height - bottom); ctx.stroke();
+    }
+    // curves (A gets a soft fill)
+    curves.forEach((curve, index) => {
+      const color = index ? colors.b : colors.a;
+      const path = new Path2D();
+      curve.points.forEach((point, i) => i ? path.lineTo(x(point.seconds), y(point.percent)) : path.moveTo(x(point.seconds), y(point.percent)));
+      if (!index) {
+        const fill = new Path2D(path);
+        fill.lineTo(x(curve.points.at(-1).seconds), y(0)); fill.lineTo(x(curve.points[0].seconds), y(0)); fill.closePath();
+        const gradient = ctx.createLinearGradient(0, y(100), 0, y(0));
+        gradient.addColorStop(0, color.replace('rgb(', 'rgba(').replace(')', ', .28)'));
+        gradient.addColorStop(1, color.replace('rgb(', 'rgba(').replace(')', ', 0)'));
+        ctx.fillStyle = gradient; ctx.fill(fill);
+      }
+      ctx.strokeStyle = color; ctx.lineWidth = 2.25; ctx.lineJoin = 'round';
+      ctx.stroke(path);
+    });
+    // playhead
+    if (hover != null) {
+      const px = x(hover);
+      ctx.strokeStyle = colors.head; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px + .5, ruler - 6); ctx.lineTo(px + .5, height - bottom); ctx.stroke();
+      ctx.fillStyle = colors.head;
+      ctx.beginPath(); ctx.moveTo(px - 6, ruler - 16); ctx.lineTo(px + 6, ruler - 16); ctx.lineTo(px + 6, ruler - 8); ctx.lineTo(px, ruler - 2); ctx.lineTo(px - 6, ruler - 8); ctx.closePath(); ctx.fill();
+      curves.forEach((curve, index) => {
+        const value = retentionAt(curve, hover);
+        if (value == null) return;
+        ctx.fillStyle = index ? colors.b : colors.a;
+        ctx.beginPath(); ctx.arc(px, y(value), 4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = colors.panel; ctx.lineWidth = 2; ctx.stroke();
+      });
+    }
+    const at = hover ?? 0;
+    $('playhead-readout').textContent = timecode(at) + '  ' + curves.map(curve => {
+      const value = retentionAt(curve, at);
+      return value == null ? '—' : format(Math.round(value * 10) / 10) + '%';
+    }).join(' / ');
+  }
+  chart = {draw, toSeconds};
+  draw(null);
+  const legend = curves.map((curve, index) => {
+    const item = element('span', curve.name);
+    item.className = 'legend-item ' + (index ? 'b' : 'a');
+    return item;
+  });
+  $('curve-detail').replaceChildren(...legend);
   $('curve-drops').replaceChildren(...drops.map(({point, drop, previous}) => {
-    const item = element('li', '−' + format(drop) + ' pp from ' + format(previous) + 's to ');
-    const button = element('button', format(point.seconds) + 's');
+    const item = element('li');
+    const button = element('button', timecode(point.seconds));
     button.type = 'button';
-    button.className = 'link-button';
+    button.className = 'tc-button';
+    button.setAttribute('aria-label', 'Add a note at ' + format(point.seconds) + ' seconds');
     button.onclick = () => {
       $('note-time').value = point.seconds;
       $('note-text').focus();
     };
-    item.append(button);
+    item.append(button, element('span', '−' + format(drop) + ' pp between ' + timecode(previous) + ' and ' + timecode(point.seconds)));
     return item;
   }));
   if (!drops.length) $('curve-drops').append(element('li', 'No drops in this export.'));
   $('export-notes').disabled = !notes.length;
   $('note-time').max = first.points.at(-1).seconds;
   $('notes').replaceChildren(...notes.map((note,index) => {
-    const row = element('li', format(note.seconds) + 's · ' + note.text);
+    const row = element('li');
+    row.append(element('span', timecode(note.seconds)), element('span', note.text));
+    row.firstChild.className = 'tc';
+    row.lastChild.className = 'note-text';
     const remove = element('button', 'Remove');
     remove.type = 'button';
     remove.className = 'link-button';
@@ -423,3 +514,14 @@ $('export-notes').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 window.addEventListener('resize', renderCurves);
+{
+  const canvas = $('curve-chart');
+  const secondsAt = event => chart?.toSeconds(event.clientX - canvas.getBoundingClientRect().left);
+  canvas.addEventListener('pointermove', event => chart?.draw(secondsAt(event)));
+  canvas.addEventListener('pointerleave', () => chart?.draw(null));
+  canvas.addEventListener('click', event => {
+    if (!chart) return;
+    $('note-time').value = Math.round(secondsAt(event) * 10) / 10;
+    $('note-text').focus({preventScroll: true});
+  });
+}

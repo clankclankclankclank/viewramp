@@ -61,7 +61,7 @@ function renderAnimatedGraph(canvas, series, formatValue) {
         ctx.fillStyle = line.color;
         ctx.fill();
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = '#f5f3ff';
+        ctx.strokeStyle = (() => { const p = document.createElement('i'); p.style.cssText = 'position:absolute;visibility:hidden;color:var(--panel)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })();
         ctx.stroke();
       }
     }
