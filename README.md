@@ -41,3 +41,11 @@ python3 -m http.server 8000
 ```
 
 Open [localhost:8000](http://localhost:8000). Viewramp uses HTML, CSS, and JavaScript and runs without a build step.
+
+## Tests
+
+```sh
+node --test tests/
+```
+
+Covers the bundled samples, retention CSV parsing, watch-ratio conversion, error messages, timecodes and interpolation.

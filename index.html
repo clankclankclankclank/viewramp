@@ -19,7 +19,8 @@
   <script defer src="csv.js"></script>
   <script defer src="samples.js?v=4"></script>
   <script defer src="animated-graph.js?v=7"></script>
-  <script defer src="retention.js?v=7"></script>
+  <script defer src="parse.js?v=8"></script>
+  <script defer src="retention.js?v=8"></script>
   <link rel="stylesheet" href="fuse-button.css">
   <script defer src="directional-cursor.js"></script>
 </head>
@@ -81,9 +82,9 @@
           <label><span class="sw b"></span>Track B <select class="glide-select" id="curve-b"></select></label>
         </div>
       </div>
-      <p class="format">Both curves share one clock. Hover to scrub, click to start a note at that second.</p>
+      <p class="format">Both curves share one clock. Hover or use the arrow keys to scrub. Click or press Enter to start a note at that second.</p>
       <div class="monitor"><output id="playhead-readout" class="readout">--:--</output><span id="curve-detail" class="format" role="status"></span></div>
-      <canvas id="curve-chart" role="img" aria-label="Viewer retention by elapsed time"></canvas>
+      <canvas id="curve-chart" role="img" tabindex="0" aria-label="Viewer retention by elapsed time. Use the arrow keys to scrub and Enter to add a note."></canvas>
       <div class="timeline-notes">
         <div>
           <h3>Largest drops</h3>
