@@ -18,7 +18,7 @@ function parseExport(text, name) {
   if (retention && timestamp) {
     const points = rows.map(row => {
       const time = get(row, timestamp);
-      const seconds = time.includes(':') && /^\d+(?::\d{2}){1,2}(?:\.\d+)?$/.test(time)
+      const seconds = time.includes(':') && /^\d+(?::[0-5]\d){1,2}(?:\.\d+)?$/.test(time)
         ? time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0)
         : /^\d+(?:\.\d+)?$/.test(time) ? Number(time) : NaN;
       let percent = readNumber(row, retention);
