@@ -67,6 +67,7 @@ const timecode = seconds => {
 // Retention (%) at any second, interpolated between reported points.
 function retentionAt(curve, seconds) {
   const points = curve.points;
+  if (!points.length || !Number.isFinite(seconds)) return null;
   if (seconds <= points[0].seconds) return points[0].percent;
   if (seconds >= points.at(-1).seconds) return seconds > points.at(-1).seconds ? null : points.at(-1).percent;
   const i = points.findIndex(point => point.seconds >= seconds);
