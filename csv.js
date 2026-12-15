@@ -122,9 +122,10 @@ function parseDate(value, monthFirst) {
     const [, first, second, last] = numeric;
     [year, month, day] = monthFirst ? [last, first, second] : [last, second, first];
   } else if (named) {
-    const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+    const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
     [, day, month, year] = named;
-    month = String(months.indexOf(month.toLowerCase().slice(0, 3)) + 1);
+    const name = month.toLowerCase();
+    month = String(months.findIndex(m => m === name || m.slice(0, 3) === name || (m === 'september' && name === 'sept')) + 1);
   } else return null;
   if (year.length === 2) year = '20' + year;
   const date = year + '-' + month.padStart(2, '0') + '-' + day.padStart(2, '0');
