@@ -18,7 +18,10 @@ const datasets = {videos: [], daily: [], curves: new Map(), total: null};
 const noteKey = 'viewramp-notes-v1';
 const annotations = new Map();
 try {
-  for (const [name, notes] of JSON.parse(localStorage.getItem(noteKey) ?? '[]')) annotations.set(name, notes);
+  for (const entry of JSON.parse(localStorage.getItem(noteKey) ?? '[]')) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !Array.isArray(entry[1])) continue;
+    annotations.set(entry[0], entry[1].filter(note => note && Number.isFinite(note.seconds) && note.seconds >= 0 && typeof note.text === 'string'));
+  }
 } catch { /* Notes are optional when storage is unavailable. */ }
 function saveNotes() {
   try { localStorage.setItem(noteKey, JSON.stringify([...annotations])); } catch { /* Keep notes for this session. */ }
