@@ -419,10 +419,11 @@ $('note-form').onsubmit = event => {
   event.preventDefault();
   const name = $('curve-a').value;
   const text = $('note-text').value.trim();
-  if (!text || !name) return;
+  const seconds = $('note-time').valueAsNumber;
+  if (!text || !name || !Number.isFinite(seconds) || seconds < 0) return;
   const restore = rememberViewramp();
   const notes = annotations.get(name) ?? [];
-  notes.push({seconds: Number($('note-time').value), text});
+  notes.push({seconds, text});
   notes.sort((a,b) => a.seconds - b.seconds);
   annotations.set(name, notes);
   saveNotes();
