@@ -23,7 +23,7 @@ function parseExport(text, name) {
         : /^\d+(?:\.\d+)?$/.test(time) ? Number(time) : NaN;
       let percent = readNumber(row, retention);
       if (percent != null && retention === 'audiencewatchratio') percent *= 100;
-      if (!Number.isFinite(seconds) || percent == null || percent < 0) throw new Error('Retention rows need a valid timestamp and percentage.');
+      if (!Number.isFinite(seconds) || !Number.isFinite(percent) || percent < 0) throw new Error('Retention rows need a valid timestamp and percentage.');
       return {seconds, percent};
     }).sort((a, b) => a.seconds - b.seconds);
     return {curve: {name: name.replace(/\.csv$/i, ''), points}};
