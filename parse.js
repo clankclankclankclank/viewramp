@@ -51,8 +51,8 @@ function parseExport(text, name) {
     return {videos, total};
   }
   if (keys.includes('date') && keys.includes('views')) {
-    const daily = rows.map(row => ({date: get(row, 'date'), views: readNumber(row, 'views')}));
-    if (daily.some(row => !parseDate(row.date, false) || row.views == null || row.views < 0)) throw new Error('Daily views need valid dates and view counts.');
+    const daily = rows.map(row => ({date: parseDate(get(row, 'date'), false), views: readNumber(row, 'views')}));
+    if (daily.some(row => !row.date || row.views == null || row.views < 0)) throw new Error('Daily views need valid dates and view counts.');
     daily.sort((a,b) => a.date.localeCompare(b.date));
     return {daily};
   }
