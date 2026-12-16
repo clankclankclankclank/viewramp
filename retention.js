@@ -24,7 +24,7 @@ try {
   }
 } catch { /* Notes are optional when storage is unavailable. */ }
 function saveNotes() {
-  try { localStorage.setItem(noteKey, JSON.stringify([...annotations])); } catch { /* Keep notes for this session. */ }
+  try { localStorage.setItem(noteKey, JSON.stringify([...annotations].filter(([id]) => !id.startsWith(sessionPrefix)))); } catch { /* Keep notes for this session. */ }
 }
 let importVersion = 0;
 
@@ -199,12 +199,27 @@ function renderOverview() {
 
 }
 
+// The same export reopens its notes, even after a filename change.
+async function curveId(text) {
+  if (!globalThis.crypto?.subtle) return sessionPrefix + (++nextCurve);
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return 'csv:' + Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+}
+const sessionPrefix = "session:" + Date.now() + ":";
+let nextCurve = 0;
+function uniqueName(name, id) {
+  const taken = new Set([...datasets.curves.values()].filter(c => c.id !== id).map(c => c.name));
+  let title = name;
+  for (let i = 2; taken.has(title); i++) title = name + ' (' + i + ')';
+  return title;
+}
+
 function setCurveMenus() {
   const first = $('curve-a').value;
   const second = $('curve-b').value;
   const names = [...datasets.curves.keys()];
-  $('curve-a').replaceChildren(...names.map(name => new Option(name, name)));
-  $('curve-b').replaceChildren(new Option('None', ''), ...names.map(name => new Option(name, name)));
+  $('curve-a').replaceChildren(...names.map(name => new Option(datasets.curves.get(name).name, name)));
+  $('curve-b').replaceChildren(new Option('None', ''), ...names.map(name => new Option(datasets.curves.get(name).name, name)));
   $('curve-a').value = names.includes(first) ? first : names[0] ?? '';
   $('curve-b').value = names.includes(second) ? second : '';
   $('curves').hidden = !names.length;
@@ -244,7 +259,7 @@ function renderCurves() {
   const y = value => height - bottom - (height - ruler - bottom - 8) * value / maxPercent;
   const toSeconds = px => Math.min(maxTime, Math.max(0, (px - left) / (width - left - right) * maxTime));
   const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800].find(s => maxTime / s <= Math.max(4, Math.floor((width - left) / 90))) ?? 3600;
-  const notes = annotations.get(first.name) ?? [];
+  const notes = annotations.get(first.id) ?? [];
   const drops = first.points.slice(1).map((point, i) => ({
     point, drop: first.points[i].percent - point.percent, previous: first.points[i].seconds
   })).filter(({point, drop, previous}) => drop > 0 && point.seconds > previous)
@@ -384,7 +399,12 @@ async function importExports(files) {
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   await new Promise(resolve => window.setTimeout(resolve, reduceMotion ? 0 : 650));
   const results = await Promise.all(files.map(async file => {
-    try { return {data: parseExport(await file.text(), file.name)}; }
+    try {
+      const text = await file.text();
+      const data = parseExport(text, file.name);
+      if (data.curve) data.curve.id = await curveId(text);
+      return {data};
+    }
     catch (error) { return {error: file.name + ' — ' + error.message}; }
   }));
   if (version !== importVersion) return;
@@ -395,7 +415,17 @@ async function importExports(files) {
   for (const result of results) {
     if (result.error) { errors.push(result.error); continue; }
     const {curve, ...overview} = result.data;
-    if (curve) datasets.curves.set(curve.name, curve);
+    if (curve && !datasets.curves.has(curve.id)) {
+      // Older versions saved notes under the filename. Ask before linking ambiguous notes.
+      if (annotations.has(curve.name) && !annotations.has(curve.id) &&
+          confirm('Attach older notes named “' + curve.name + '” to this curve?')) {
+        annotations.set(curve.id, annotations.get(curve.name));
+        annotations.delete(curve.name);
+        saveNotes();
+      }
+      curve.name = uniqueName(curve.name, curve.id);
+      datasets.curves.set(curve.id, curve);
+    }
     Object.assign(datasets, overview);
     loaded++;
   }
@@ -413,6 +443,16 @@ $('files').onchange = event => {
 $('sample').onclick = () => importExports(retentionSamples.map(file => ({name: file.name, text: () => file.text})));
 $('search').oninput = renderVideos;
 $('sort').onchange = renderVideos;
+$('rename-curve').onclick = () => {
+  const curve = datasets.curves.get($('curve-a').value);
+  if (!curve) return;
+  const title = prompt('Track name', curve.name)?.trim();
+  if (!title || title === curve.name) return;
+  const undo = rememberViewramp();
+  curve.name = uniqueName(title, curve.id);
+  setCurveMenus();
+  offerUndo(undo);
+};
 $('curve-a').onchange = renderCurves;
 $('curve-b').onchange = renderCurves;
 $('note-form').onsubmit = event => {
@@ -436,7 +476,7 @@ for (const id of ['compare-a', 'compare-b']) $(id).onchange = renderComparison;
 $('export-notes').onclick = () => {
   const notes = annotations.get($('curve-a').value) ?? [];
   if (!notes.length) return;
-  const lines = ['Edit notes · ' + $('curve-a').value, ''].concat(notes.map(note => timecode(note.seconds) + '  ' + note.text));
+  const lines = ['Edit notes · ' + datasets.curves.get($('curve-a').value).name, ''].concat(notes.map(note => timecode(note.seconds) + '  ' + note.text));
   const file = new Blob([lines.join('\n') + '\n'], {type: 'text/plain;charset=utf-8'});
   const url = URL.createObjectURL(file);
   const link = element('a');
